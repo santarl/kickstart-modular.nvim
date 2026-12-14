@@ -72,8 +72,8 @@ vim.keymap.set('v', '<C-c>', '"+y', { desc = 'Copy selection to system clipboard
 vim.keymap.set('v', '<C-v>', '"+P', { desc = 'Paste from system clipboard' })
 vim.keymap.set('n', '<C-v>', '"+p', { desc = 'Paste from system clipboard' })
 
--- Terminal: copy menu (<leader>ty) with multi-line command support & interactive block stepper
-local function term_copy_menu()
+-- Terminal: copy sub-keymaps under <leader>ty (integrates natively with which-key)
+local function term_yank_action(mode_key)
   if vim.bo.buftype ~= 'terminal' then
     vim.notify('Not in a terminal buffer', vim.log.levels.WARN)
     return
@@ -102,7 +102,6 @@ local function term_copy_menu()
     return line:match('^%s*[~/%.]') ~= nil or line:match('%d%d:%d%d:%d%d%s*[ap]m%s*$') ~= nil
   end
 
-  -- Find the last line of a multi-line shell command (trailing \ or zsh/bash secondary prompts)
   local function find_cmd_end(cmd_start, limit_line)
     local cur = cmd_start
     while cur < limit_line do
@@ -266,92 +265,76 @@ local function term_copy_menu()
     })
   end
 
-  local choices = {
-    {
-      label = '1. Last input + output block',
-      action = function()
-        local count = anchor_end - last_prompt_top + 1
-        visual_yank_lines(last_prompt_top, anchor_end, ('Copied %d lines (input + output block) to clipboard'):format(count))
-      end,
-    },
-    {
-      label = '2. Last input line + entire output block',
-      action = function()
-        local count = anchor_end - last_cmd_end + 1
-        visual_yank_lines(last_cmd_end, anchor_end, ('Copied %d lines (last input line + output) to clipboard'):format(count))
-      end,
-    },
-    {
-      label = '3. Last input block only (prompt + command)',
-      action = function()
-        local count = last_cmd_end - last_prompt_top + 1
-        visual_yank_lines(last_prompt_top, last_cmd_end, ('Copied %d lines (input block) to clipboard'):format(count))
-      end,
-    },
-    {
-      label = '4. Last command only (stripped prompt)',
-      action = function()
-        vim.schedule(function()
-          local _, col_end = lines[last_cmd]:find('^%s*[❯%$#%%➜›]%s*')
-          vim.api.nvim_win_set_cursor(0, { last_cmd, col_end or 0 })
-          if last_cmd_end > last_cmd then
-            vim.cmd('normal! v')
-            vim.api.nvim_win_set_cursor(0, { last_cmd_end, #lines[last_cmd_end] })
-          else
-            vim.cmd('normal! v$h')
-          end
-          vim.defer_fn(function()
-            if vim.fn.mode():match('[vV\22]') then
-              vim.cmd('normal! "+y')
-              vim.notify('Copied last command to clipboard')
-            end
-          end, 180)
-        end)
-      end,
-    },
-    {
-      label = '5. Last output only',
-      action = function()
-        if output_end < output_start then
-          vim.notify('Last command produced no output', vim.log.levels.INFO)
-          return
+  if mode_key == 'y' then
+    local count = anchor_end - last_prompt_top + 1
+    visual_yank_lines(last_prompt_top, anchor_end, ('Copied %d lines (input + output block) to clipboard'):format(count))
+  elseif mode_key == 'l' then
+    local count = anchor_end - last_cmd_end + 1
+    visual_yank_lines(last_cmd_end, anchor_end, ('Copied %d lines (last input line + output) to clipboard'):format(count))
+  elseif mode_key == 'i' then
+    local count = last_cmd_end - last_prompt_top + 1
+    visual_yank_lines(last_prompt_top, last_cmd_end, ('Copied %d lines (input block) to clipboard'):format(count))
+  elseif mode_key == 'c' then
+    vim.schedule(function()
+      local _, col_end = lines[last_cmd]:find('^%s*[❯%$#%%➜›]%s*')
+      vim.api.nvim_win_set_cursor(0, { last_cmd, col_end or 0 })
+      if last_cmd_end > last_cmd then
+        vim.cmd('normal! v')
+        vim.api.nvim_win_set_cursor(0, { last_cmd_end, #lines[last_cmd_end] })
+      else
+        vim.cmd('normal! v$h')
+      end
+      vim.defer_fn(function()
+        if vim.fn.mode():match('[vV\22]') then
+          vim.cmd('normal! "+y')
+          vim.notify('Copied last command to clipboard')
         end
-        local count = output_end - output_start + 1
-        visual_yank_lines(output_start, output_end, ('Copied %d lines of output to clipboard'):format(count))
-      end,
-    },
-    {
-      label = '6. Manual (interactive block stepper)',
-      action = function()
-        vim.schedule(start_manual_stepper)
-      end,
-    },
-    {
-      label = '7. Free Visual Line selection (no boundary snapping)',
-      action = function()
-        vim.schedule(function()
-          vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
-          vim.cmd('normal! V')
-          vim.api.nvim_win_set_cursor(0, { last_prompt_top, 0 })
-        end)
-      end,
-    },
-  }
-
-  vim.ui.select(choices, {
-    prompt = 'Copy from terminal:',
-    format_item = function(item)
-      return item.label
-    end,
-  }, function(choice)
-    if choice then
-      choice.action()
+      end, 180)
+    end)
+  elseif mode_key == 'o' then
+    if output_end < output_start then
+      vim.notify('Last command produced no output', vim.log.levels.INFO)
+      return
     end
-  end)
+    local count = output_end - output_start + 1
+    visual_yank_lines(output_start, output_end, ('Copied %d lines of output to clipboard'):format(count))
+  elseif mode_key == 'm' then
+    vim.schedule(start_manual_stepper)
+  elseif mode_key == 'v' then
+    vim.schedule(function()
+      vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
+      vim.cmd('normal! V')
+      vim.api.nvim_win_set_cursor(0, { last_prompt_top, 0 })
+    end)
+  end
 end
 
-vim.keymap.set('n', '<leader>ty', term_copy_menu, { desc = '[T]erminal [Y]ank menu' })
-vim.keymap.set('t', '<leader>ty', function()
-  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-\\><C-n>', true, false, true), 'n', false)
-  vim.schedule(term_copy_menu)
-end, { desc = '[T]erminal [Y]ank menu' })
+local ok_wk, wk = pcall(require, 'which-key')
+if ok_wk then
+  wk.add {
+    { '<leader>ty', group = '[T]erminal [Y]ank' },
+  }
+end
+
+local ty_bindings = {
+  { 'y', 'Last input + output block' },
+  { 'l', 'Last input line + output block' },
+  { 'i', 'Last input block only' },
+  { 'c', 'Last command only (stripped prompt)' },
+  { 'o', 'Last output only' },
+  { 'm', 'Manual (interactive block stepper)' },
+  { 'v', 'Free Visual Line selection' },
+}
+
+for _, item in ipairs(ty_bindings) do
+  local key, desc = item[1], item[2]
+  vim.keymap.set('n', '<leader>ty' .. key, function()
+    term_yank_action(key)
+  end, { desc = desc })
+  vim.keymap.set('t', '<leader>ty' .. key, function()
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-\\><C-n>', true, false, true), 'n', false)
+    vim.schedule(function()
+      term_yank_action(key)
+    end)
+  end, { desc = desc })
+end
