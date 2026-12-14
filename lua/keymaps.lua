@@ -275,14 +275,21 @@ local function term_copy_menu()
       end,
     },
     {
-      label = '2. Last input block only (prompt + command)',
+      label = '2. Last input line + entire output block',
+      action = function()
+        local count = anchor_end - last_cmd_end + 1
+        visual_yank_lines(last_cmd_end, anchor_end, ('Copied %d lines (last input line + output) to clipboard'):format(count))
+      end,
+    },
+    {
+      label = '3. Last input block only (prompt + command)',
       action = function()
         local count = last_cmd_end - last_prompt_top + 1
         visual_yank_lines(last_prompt_top, last_cmd_end, ('Copied %d lines (input block) to clipboard'):format(count))
       end,
     },
     {
-      label = '3. Last command only (stripped prompt)',
+      label = '4. Last command only (stripped prompt)',
       action = function()
         vim.schedule(function()
           local _, col_end = lines[last_cmd]:find('^%s*[❯%$#%%➜›]%s*')
@@ -303,7 +310,7 @@ local function term_copy_menu()
       end,
     },
     {
-      label = '4. Last output only',
+      label = '5. Last output only',
       action = function()
         if output_end < output_start then
           vim.notify('Last command produced no output', vim.log.levels.INFO)
@@ -314,13 +321,13 @@ local function term_copy_menu()
       end,
     },
     {
-      label = '5. Manual (interactive block stepper)',
+      label = '6. Manual (interactive block stepper)',
       action = function()
         vim.schedule(start_manual_stepper)
       end,
     },
     {
-      label = '6. Free Visual Line selection (no boundary snapping)',
+      label = '7. Free Visual Line selection (no boundary snapping)',
       action = function()
         vim.schedule(function()
           vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
