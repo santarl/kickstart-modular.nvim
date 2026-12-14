@@ -347,3 +347,21 @@ vim.keymap.set('t', '<C-S-v>', function()
     vim.paste(vim.split(text, '\r?\n'), -1)
   end
 end, { desc = 'Paste from system clipboard in terminal' })
+
+-- Terminal mode: rapidly wipe prompt input lines when shell has no active child process
+vim.keymap.set('t', '<C-z>', function()
+  local chan = vim.bo.channel
+  local ok, pid = pcall(vim.fn.jobpid, chan)
+  if ok and pid then
+    -- Check if the shell has any running foreground child process
+    vim.fn.system({ 'pgrep', '-P', tostring(pid) })
+    if vim.v.shell_error == 0 then
+      -- Process is running: pass literal Ctrl+Z through normally
+      vim.api.nvim_chan_send(chan, '\26')
+      return
+    end
+  end
+  -- Shell is idle at prompt: burst-send Ctrl+E, Ctrl+U, Backspace (5 lines per press/repeat)
+  local burst = string.rep('\5\21\127', 5)
+  vim.api.nvim_chan_send(chan, burst)
+end, { desc = 'Rapidly clear terminal prompt input when idle' })
