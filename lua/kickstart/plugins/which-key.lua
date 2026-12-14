@@ -16,7 +16,33 @@ return {
   { -- Useful plugin to show you pending keybinds.
     'folke/which-key.nvim',
     event = 'VimEnter', -- Sets the loading event to 'VimEnter'
+    init = function()
+      local function set_wk_hl()
+        -- Link WhichKey background to Pmenu/CursorLine so it stands out from Normal and auto-updates with Noctalia
+        local pmenu = vim.api.nvim_get_hl(0, { name = 'Pmenu', link = false })
+        local normal = vim.api.nvim_get_hl(0, { name = 'Normal', link = false })
+        local border = vim.api.nvim_get_hl(0, { name = 'FloatBorder', link = false })
+        if pmenu.bg then
+          vim.api.nvim_set_hl(0, 'WhichKeyNormal', { bg = pmenu.bg, fg = normal.fg })
+          vim.api.nvim_set_hl(0, 'WhichKeyBorder', { bg = pmenu.bg, fg = border.fg or normal.fg })
+          vim.api.nvim_set_hl(0, 'WhichKeyTitle', { bg = pmenu.bg, fg = border.fg or normal.fg, bold = true })
+        end
+      end
+      set_wk_hl()
+      vim.api.nvim_create_autocmd('ColorScheme', {
+        group = vim.api.nvim_create_augroup('CustomWhichKeyColors', { clear = true }),
+        callback = set_wk_hl,
+      })
+    end,
     opts = {
+      preset = 'helix', -- 'helix' (bottom-right floating card) or 'modern' (bottom-center floating card)
+      win = {
+        row = 0.5,
+        col = 0.5,
+        border = 'rounded',
+        padding = { 1, 2 },
+        height = { max = 25 },
+      },
       icons = {
         -- set icon mappings to true if you have a Nerd Font
         mappings = vim.g.have_nerd_font,
@@ -62,6 +88,7 @@ return {
         { '<leader>s', group = '[S]earch' },
         { '<leader>w', group = '[W]orkspace' },
         { '<leader>t', group = '[T]oggle' },
+        { '<leader>ty', group = '[T]erminal [Y]ank' },
         { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } },
       },
     },

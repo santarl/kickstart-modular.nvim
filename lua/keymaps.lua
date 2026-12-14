@@ -90,8 +90,8 @@ local function term_yank_action(mode_key)
     end
   end
 
-  if #prompt_lines < 2 then
-    vim.notify('Could not find a previous prompt block', vim.log.levels.WARN)
+  if #prompt_lines == 0 then
+    vim.notify('Could not find any prompt in terminal', vim.log.levels.WARN)
     return
   end
 
@@ -124,15 +124,22 @@ local function term_yank_action(mode_key)
     current_top = current_prompt - 1
   end
 
-  local last_cmd = prompt_lines[#prompt_lines - 1]
-  local last_prompt_top = last_cmd
-  if last_cmd > 1 and is_prompt_header(lines[last_cmd - 1]) then
-    last_prompt_top = last_cmd - 1
+  local last_cmd, last_prompt_top, last_cmd_end, output_start
+  if #prompt_lines == 1 then
+    -- Initial startup output (e.g. fastfetch) before the very first prompt
+    last_prompt_top = 1
+    last_cmd = 1
+    last_cmd_end = 1
+    output_start = 1
+  else
+    last_cmd = prompt_lines[#prompt_lines - 1]
+    last_prompt_top = last_cmd
+    if last_cmd > 1 and is_prompt_header(lines[last_cmd - 1]) then
+      last_prompt_top = last_cmd - 1
+    end
+    last_cmd_end = find_cmd_end(last_cmd, current_top - 1)
+    output_start = last_cmd_end + 1
   end
-
-  local last_cmd_end = find_cmd_end(last_cmd, current_top - 1)
-
-  local output_start = last_cmd_end + 1
   local output_end = current_top - 1
   while output_end >= output_start and lines[output_end]:match('^%s*$') do
     output_end = output_end - 1
@@ -309,13 +316,6 @@ local function term_yank_action(mode_key)
   end
 end
 
-local ok_wk, wk = pcall(require, 'which-key')
-if ok_wk then
-  wk.add {
-    { '<leader>ty', group = '[T]erminal [Y]ank' },
-  }
-end
-
 local ty_bindings = {
   { 'y', 'Last input + output block' },
   { 'l', 'Last input line + output block' },
@@ -330,11 +330,5 @@ for _, item in ipairs(ty_bindings) do
   local key, desc = item[1], item[2]
   vim.keymap.set('n', '<leader>ty' .. key, function()
     term_yank_action(key)
-  end, { desc = desc })
-  vim.keymap.set('t', '<leader>ty' .. key, function()
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-\\><C-n>', true, false, true), 'n', false)
-    vim.schedule(function()
-      term_yank_action(key)
-    end)
   end, { desc = desc })
 end
