@@ -72,7 +72,7 @@ vim.keymap.set('v', '<C-c>', '"+y', { desc = 'Copy selection to system clipboard
 vim.keymap.set('v', '<C-v>', '"+P', { desc = 'Paste from system clipboard' })
 vim.keymap.set('n', '<C-v>', '"+p', { desc = 'Paste from system clipboard' })
 
--- Terminal: copy menu (<leader>ty) with visual selection feedback & interactive block stepper
+-- Terminal: copy menu (<leader>ty) with multi-line command support & interactive block stepper
 local function term_copy_menu()
   if vim.bo.buftype ~= 'terminal' then
     vim.notify('Not in a terminal buffer', vim.log.levels.WARN)
@@ -99,8 +99,24 @@ local function term_copy_menu()
     if not line or line:match('^%s*$') then
       return false
     end
-    -- Matches Powerlevel10k header lines like "~   01:25:02 pm" or "~/projects/foo   12:00:00 am"
     return line:match('^%s*[~/%.]') ~= nil or line:match('%d%d:%d%d:%d%d%s*[ap]m%s*$') ~= nil
+  end
+
+  -- Find the last line of a multi-line shell command (trailing \ or zsh/bash secondary prompts)
+  local function find_cmd_end(cmd_start, limit_line)
+    local cur = cmd_start
+    while cur < limit_line do
+      local line = lines[cur]
+      local next_line = lines[cur + 1] or ''
+      local has_backslash = line:match('\\%s*$') ~= nil
+      local is_cont_prompt = next_line:match('^%s*[%a_]*>%s') ~= nil or next_line:match('^%s*…%s') ~= nil
+      if has_backslash or is_cont_prompt then
+        cur = cur + 1
+      else
+        break
+      end
+    end
+    return cur
   end
 
   local current_prompt = prompt_lines[#prompt_lines]
@@ -115,15 +131,16 @@ local function term_copy_menu()
     last_prompt_top = last_cmd - 1
   end
 
-  local output_start = last_cmd + 1
+  local last_cmd_end = find_cmd_end(last_cmd, current_top - 1)
+
+  local output_start = last_cmd_end + 1
   local output_end = current_top - 1
   while output_end >= output_start and lines[output_end]:match('^%s*$') do
     output_end = output_end - 1
   end
 
-  local anchor_end = math.max(last_cmd, output_end)
+  local anchor_end = math.max(last_cmd_end, output_end)
 
-  -- Visually highlight a line range briefly, then yank to "+ (triggers TextYankPost highlight too)
   local function visual_yank_lines(start_line, end_line, msg)
     vim.schedule(function()
       vim.api.nvim_win_set_cursor(0, { end_line, 0 })
@@ -156,7 +173,9 @@ local function term_copy_menu()
 
       local next_p = prompt_lines[idx_p + 1]
       local next_top = (next_p > 1 and is_prompt_header(lines[next_p - 1])) and (next_p - 1) or next_p
-      local o_start = p_line + 1
+      local cmd_end = find_cmd_end(p_line, next_top - 1)
+
+      local o_start = cmd_end + 1
       local o_end = next_top - 1
       while o_end >= o_start and lines[o_end]:match('^%s*$') do
         o_end = o_end - 1
@@ -258,7 +277,8 @@ local function term_copy_menu()
     {
       label = '2. Last input block only (prompt + command)',
       action = function()
-        visual_yank_lines(last_prompt_top, last_cmd, 'Copied last input block to clipboard')
+        local count = last_cmd_end - last_prompt_top + 1
+        visual_yank_lines(last_prompt_top, last_cmd_end, ('Copied %d lines (input block) to clipboard'):format(count))
       end,
     },
     {
@@ -267,7 +287,12 @@ local function term_copy_menu()
         vim.schedule(function()
           local _, col_end = lines[last_cmd]:find('^%s*[❯%$#%%➜›]%s*')
           vim.api.nvim_win_set_cursor(0, { last_cmd, col_end or 0 })
-          vim.cmd('normal! v$h')
+          if last_cmd_end > last_cmd then
+            vim.cmd('normal! v')
+            vim.api.nvim_win_set_cursor(0, { last_cmd_end, #lines[last_cmd_end] })
+          else
+            vim.cmd('normal! v$h')
+          end
           vim.defer_fn(function()
             if vim.fn.mode():match('[vV\22]') then
               vim.cmd('normal! "+y')
