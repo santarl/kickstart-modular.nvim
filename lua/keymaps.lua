@@ -71,3 +71,221 @@ end, { desc = 'Smart <leader> on empty terminal prompt' })
 vim.keymap.set('v', '<C-c>', '"+y', { desc = 'Copy selection to system clipboard' })
 vim.keymap.set('v', '<C-v>', '"+P', { desc = 'Paste from system clipboard' })
 vim.keymap.set('n', '<C-v>', '"+p', { desc = 'Paste from system clipboard' })
+
+-- Terminal: copy menu (<leader>ty) with interactive block stepper under Manual
+local function term_copy_menu()
+  if vim.bo.buftype ~= 'terminal' then
+    vim.notify('Not in a terminal buffer', vim.log.levels.WARN)
+    return
+  end
+
+  local buf = vim.api.nvim_get_current_buf()
+  local line_count = vim.api.nvim_buf_line_count(buf)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, line_count, false)
+
+  local prompt_lines = {}
+  for i = 1, #lines do
+    if lines[i]:match('^%s*[❯%$#%%➜›]') then
+      table.insert(prompt_lines, i)
+    end
+  end
+
+  if #prompt_lines < 2 then
+    vim.notify('Could not find a previous prompt block', vim.log.levels.WARN)
+    return
+  end
+
+  local current_prompt = prompt_lines[#prompt_lines]
+  local current_top = current_prompt
+  if current_prompt > 1 and not lines[current_prompt - 1]:match('^%s*$') then
+    current_top = current_prompt - 1
+  end
+
+  local last_cmd = prompt_lines[#prompt_lines - 1]
+  local last_prompt_top = last_cmd
+  if last_cmd > 1 and not lines[last_cmd - 1]:match('^%s*$') then
+    last_prompt_top = last_cmd - 1
+  end
+
+  local output_start = last_cmd + 1
+  local output_end = current_top - 1
+  while output_end >= output_start and lines[output_end]:match('^%s*$') do
+    output_end = output_end - 1
+  end
+
+  local anchor_end = math.max(last_cmd, output_end)
+
+  local function start_manual_stepper()
+    local stops = {}
+    for idx_p = 1, #prompt_lines - 1 do
+      local p_line = prompt_lines[idx_p]
+      local p_top = p_line
+      if p_line > 1 and not lines[p_line - 1]:match('^%s*$') then
+        p_top = p_line - 1
+      end
+
+      if p_top ~= p_line then
+        table.insert(stops, p_top)
+      end
+      table.insert(stops, p_line)
+
+      local next_p = prompt_lines[idx_p + 1]
+      local next_top = (next_p > 1 and not lines[next_p - 1]:match('^%s*$')) and (next_p - 1) or next_p
+      local o_start = p_line + 1
+      local o_end = next_top - 1
+      while o_end >= o_start and lines[o_end]:match('^%s*$') do
+        o_end = o_end - 1
+      end
+      if o_start <= o_end and o_start <= anchor_end then
+        table.insert(stops, o_start)
+      end
+    end
+
+    table.sort(stops)
+    local uniq_stops = {}
+    for _, s in ipairs(stops) do
+      if s <= anchor_end and uniq_stops[#uniq_stops] ~= s then
+        table.insert(uniq_stops, s)
+      end
+    end
+
+    local initial_top = uniq_stops[#uniq_stops] or last_cmd
+
+    vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
+    vim.cmd('normal! V')
+    vim.api.nvim_win_set_cursor(0, { initial_top, 0 })
+
+    local temp_keys = { '<Up>', '<Down>', 'k', 'j', '<CR>', '<C-c>', 'y', '<Esc>', 'q' }
+    local function cleanup()
+      for _, lhs in ipairs(temp_keys) do
+        pcall(vim.keymap.del, 'x', lhs, { buffer = buf })
+      end
+    end
+
+    local function step_stop(dir)
+      local cur = vim.api.nvim_win_get_cursor(0)[1]
+      if dir < 0 then
+        for i = #uniq_stops, 1, -1 do
+          if uniq_stops[i] < cur then
+            vim.api.nvim_win_set_cursor(0, { uniq_stops[i], 0 })
+            return
+          end
+        end
+      else
+        for i = 1, #uniq_stops do
+          if uniq_stops[i] > cur then
+            vim.api.nvim_win_set_cursor(0, { uniq_stops[i], 0 })
+            return
+          end
+        end
+      end
+    end
+
+    local function copy_and_exit()
+      local v_start = vim.fn.line('v')
+      local v_end = vim.fn.line('.')
+      if v_start == v_end and lines[v_start]:match('^%s*[❯%$#%%➜›]') then
+        local clean = lines[v_start]:gsub('^%s*[❯%$#%%➜›]%s*', '')
+        vim.fn.setreg('+', clean)
+        vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'n', false)
+        vim.notify('Copied command to clipboard')
+      else
+        vim.cmd('normal! "+y')
+        vim.notify('Copied terminal selection to clipboard')
+      end
+      cleanup()
+    end
+
+    local function cancel()
+      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'n', false)
+      cleanup()
+    end
+
+    local opts = { buffer = buf, silent = true }
+    vim.keymap.set('x', '<Up>', function() step_stop(-1) end, opts)
+    vim.keymap.set('x', 'k', function() step_stop(-1) end, opts)
+    vim.keymap.set('x', '<Down>', function() step_stop(1) end, opts)
+    vim.keymap.set('x', 'j', function() step_stop(1) end, opts)
+    vim.keymap.set('x', '<CR>', copy_and_exit, opts)
+    vim.keymap.set('x', '<C-c>', copy_and_exit, opts)
+    vim.keymap.set('x', 'y', copy_and_exit, opts)
+    vim.keymap.set('x', '<Esc>', cancel, opts)
+    vim.keymap.set('x', 'q', cancel, opts)
+
+    vim.api.nvim_create_autocmd('ModeChanged', {
+      buffer = buf,
+      once = true,
+      callback = cleanup,
+    })
+  end
+
+  local choices = {
+    {
+      label = '1. Last input + output block',
+      action = function()
+        local slice = vim.api.nvim_buf_get_lines(buf, last_prompt_top - 1, anchor_end, false)
+        vim.fn.setreg('+', table.concat(slice, '\n'))
+        vim.notify(('Copied %d lines (input + output block) to clipboard'):format(#slice))
+      end,
+    },
+    {
+      label = '2. Last input block only (prompt + command)',
+      action = function()
+        local slice = vim.api.nvim_buf_get_lines(buf, last_prompt_top - 1, last_cmd, false)
+        vim.fn.setreg('+', table.concat(slice, '\n'))
+        vim.notify('Copied last input block to clipboard')
+      end,
+    },
+    {
+      label = '3. Last command only (stripped prompt)',
+      action = function()
+        local cmd = lines[last_cmd]:gsub('^%s*[❯%$#%%➜›]%s*', '')
+        vim.fn.setreg('+', cmd)
+        vim.notify('Copied last command to clipboard')
+      end,
+    },
+    {
+      label = '4. Last output only',
+      action = function()
+        if output_end < output_start then
+          vim.notify('Last command produced no output', vim.log.levels.INFO)
+          return
+        end
+        local slice = vim.api.nvim_buf_get_lines(buf, output_start - 1, output_end, false)
+        vim.fn.setreg('+', table.concat(slice, '\n'))
+        vim.notify(('Copied %d lines of output to clipboard'):format(#slice))
+      end,
+    },
+    {
+      label = '5. Manual (interactive block stepper)',
+      action = function()
+        vim.schedule(start_manual_stepper)
+      end,
+    },
+    {
+      label = '6. Free Visual Line selection (no boundary snapping)',
+      action = function()
+        vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
+        vim.cmd('normal! V')
+        vim.api.nvim_win_set_cursor(0, { last_prompt_top, 0 })
+      end,
+    },
+  }
+
+  vim.ui.select(choices, {
+    prompt = 'Copy from terminal:',
+    format_item = function(item)
+      return item.label
+    end,
+  }, function(choice)
+    if choice then
+      choice.action()
+    end
+  end)
+end
+
+vim.keymap.set('n', '<leader>ty', term_copy_menu, { desc = '[T]erminal [Y]ank menu' })
+vim.keymap.set('t', '<leader>ty', function()
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-\\><C-n>', true, false, true), 'n', false)
+  vim.schedule(term_copy_menu)
+end, { desc = '[T]erminal [Y]ank menu' })
