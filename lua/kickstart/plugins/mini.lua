@@ -46,8 +46,20 @@ return {
       local map_width = 7
       local pad_win = nil
       local pad_buf = nil
-      local enabled = true
+      local code_enabled = true
+      local term_enabled = false
       local syncing = false
+
+      local function is_map_enabled(buf)
+        buf = buf or 0
+        if vim.b[buf].minimap_enabled ~= nil then
+          return vim.b[buf].minimap_enabled
+        end
+        if vim.bo[buf].buftype == 'terminal' then
+          return term_enabled
+        end
+        return code_enabled
+      end
 
       map.setup {
         symbols = {
@@ -77,7 +89,7 @@ return {
         syncing = true
 
         local bt = vim.bo.buftype
-        local valid_buf = enabled and (bt == 'terminal' or (bt == '' and vim.api.nvim_buf_get_name(0) ~= ''))
+        local valid_buf = is_map_enabled(0) and (bt == 'terminal' or (bt == '' and vim.api.nvim_buf_get_name(0) ~= ''))
 
         if not valid_buf then
           MiniMap.close()
@@ -114,7 +126,13 @@ return {
       end
 
       vim.keymap.set('n', '<leader>tm', function()
-        enabled = not enabled
+        local next_state = not is_map_enabled(0)
+        vim.b[0].minimap_enabled = next_state
+        if vim.bo.buftype == 'terminal' then
+          term_enabled = next_state
+        else
+          code_enabled = next_state
+        end
         sync_map()
       end, { desc = '[T]oggle [M]inimap' })
 
@@ -122,12 +140,12 @@ return {
       local resize_timer = vim.uv.new_timer()
       vim.api.nvim_create_autocmd('VimResized', {
         callback = function()
-          if not enabled then
+          if not is_map_enabled(0) then
             return
           end
           resize_timer:stop()
           resize_timer:start(120, 0, vim.schedule_wrap(function()
-            if not enabled then
+            if not is_map_enabled(0) then
               return
             end
             if pad_win and vim.api.nvim_win_is_valid(pad_win) then
@@ -145,7 +163,7 @@ return {
       -- Refresh minimap once whenever a terminal command finishes (OSC 7 / OSC 133 prompt emission)
       vim.api.nvim_create_autocmd('TermRequest', {
         callback = function()
-          if enabled and vim.bo.buftype == 'terminal' then
+          if is_map_enabled(0) and vim.bo.buftype == 'terminal' then
             vim.schedule(function()
               pcall(MiniMap.refresh)
             end)

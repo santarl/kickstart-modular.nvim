@@ -36,12 +36,12 @@ vim.keymap.set('n', '<C-k>', '<C-w><C-k>', { desc = 'Move focus to the upper win
 
 -- Highlight when yanking (copying) text
 --  Try it with `yap` in normal mode
---  See `:help vim.highlight.on_yank()`
+--  See `:help vim.hl.hl_op()`
 vim.api.nvim_create_autocmd('TextYankPost', {
   desc = 'Highlight when yanking (copying) text',
   group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
   callback = function()
-    vim.highlight.on_yank()
+    vim.hl.hl_op()
   end,
 })
 
@@ -66,3 +66,8 @@ vim.keymap.set('t', '<Space>', function()
     vim.api.nvim_feedkeys(' ', 'n', false)
   end
 end, { desc = 'Smart <leader> on empty terminal prompt' })
+
+-- Copy and paste with system clipboard in Visual mode
+vim.keymap.set('v', '<C-c>', '"+y', { desc = 'Copy selection to system clipboard' })
+vim.keymap.set('v', '<C-v>', '"+P', { desc = 'Paste from system clipboard' })
+vim.keymap.set('n', '<C-v>', '"+p', { desc = 'Paste from system clipboard' })
