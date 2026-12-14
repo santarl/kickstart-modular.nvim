@@ -30,10 +30,6 @@ if vim.g.neovide then
     change_scale_factor(1 / 1.25)
   end)
 
-  vim.g.neovide_padding_top = 20
-  vim.g.neovide_padding_bottom = 10
-  vim.g.neovide_padding_right = 20
-  vim.g.neovide_padding_left = 20
 
   vim.g.neovide_cursor_animation_length = 0.13
   vim.g.neovide_cursor_trail_size = 0.4
@@ -53,20 +49,22 @@ vim.api.nvim_create_autocmd('TermOpen', {
   command = 'setlocal nonumber norelativenumber',
 })
 
--- Set the shell to PowerShell
-vim.o.shell = 'powershell.exe -NoExit -Command "cd ~"'
--- vim.o.shell = 'echo test'
-vim.o.shellxquote = ''
+if vim.fn.has('win32') == 1 then
+  -- Set the shell to PowerShell
+  vim.o.shell = 'powershell.exe -NoExit -Command "cd ~"'
+  -- vim.o.shell = 'echo test'
+  vim.o.shellxquote = ''
 
--- Set shell command flag
-vim.o.shellcmdflag = '-NoLogo -NoProfile -ExecutionPolicy RemoteSigned -Command '
+  -- Set shell command flag
+  vim.o.shellcmdflag = '-NoLogo -NoProfile -ExecutionPolicy RemoteSigned -Command '
 
--- Set shell quote
-vim.o.shellquote = ''
+  -- Set shell quote
+  vim.o.shellquote = ''
 
--- Set shell pipe and redirection
-vim.o.shellpipe = '| Out-File -Encoding UTF8 %s'
-vim.o.shellredir = '| Out-File -Encoding UTF8 %s'
+  -- Set shell pipe and redirection
+  vim.o.shellpipe = '| Out-File -Encoding UTF8 %s'
+  vim.o.shellredir = '| Out-File -Encoding UTF8 %s'
+end
 
 -- Enable mouse mode, can be useful for resizing splits for example!
 vim.opt.mouse = 'a'
@@ -152,3 +150,15 @@ vim.api.nvim_create_autocmd({ 'BufEnter', 'WinEnter', 'DirChanged' }, {
     end
   end,
 })
+
+-- Use single global statusline across splits
+vim.o.laststatus = 3
+
+-- Disable Neovide drop shadows on floating windows (such as mini.map)
+if vim.g.neovide then
+  vim.g.neovide_floating_shadow = false
+  vim.g.neovide_padding_top = 16
+  vim.g.neovide_padding_bottom = 16
+  vim.g.neovide_padding_left = 16
+  vim.g.neovide_padding_right = 16
+end

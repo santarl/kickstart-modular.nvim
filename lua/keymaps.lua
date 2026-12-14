@@ -46,3 +46,23 @@ vim.api.nvim_create_autocmd('TextYankPost', {
 })
 
 -- vim: ts=2 sts=2 sw=2 et
+
+-- Copy :messages history to system clipboard
+vim.keymap.set('n', '<leader>sm', function()
+  vim.fn.setreg('+', vim.fn.execute('messages'))
+  vim.notify('Copied :messages to clipboard')
+end, { desc = '[S]ave [M]essages to clipboard' })
+
+-- Smart <Space> in terminal mode: if prompt has no command typed yet, exit to Normal mode and trigger <leader>
+vim.keymap.set('t', '<Space>', function()
+  local line = vim.api.nvim_get_current_line()
+  local col = vim.api.nvim_win_get_cursor(0)[2]
+  local before_cursor = line:sub(1, col)
+
+  -- Match an empty shell prompt ending in common prompt symbols (+ optional trailing space)
+  if before_cursor:match('[❯%$#%%➜›]%s*$') then
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-\\><C-n><Space>', true, false, true), 'm', false)
+  else
+    vim.api.nvim_feedkeys(' ', 'n', false)
+  end
+end, { desc = 'Smart <leader> on empty terminal prompt' })
