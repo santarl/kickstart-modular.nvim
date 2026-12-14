@@ -72,7 +72,7 @@ vim.keymap.set('v', '<C-c>', '"+y', { desc = 'Copy selection to system clipboard
 vim.keymap.set('v', '<C-v>', '"+P', { desc = 'Paste from system clipboard' })
 vim.keymap.set('n', '<C-v>', '"+p', { desc = 'Paste from system clipboard' })
 
--- Terminal: copy menu (<leader>ty) with interactive block stepper under Manual
+-- Terminal: copy menu (<leader>ty) with visual selection feedback & interactive block stepper
 local function term_copy_menu()
   if vim.bo.buftype ~= 'terminal' then
     vim.notify('Not in a terminal buffer', vim.log.levels.WARN)
@@ -95,15 +95,23 @@ local function term_copy_menu()
     return
   end
 
+  local function is_prompt_header(line)
+    if not line or line:match('^%s*$') then
+      return false
+    end
+    -- Matches Powerlevel10k header lines like "~   01:25:02 pm" or "~/projects/foo   12:00:00 am"
+    return line:match('^%s*[~/%.]') ~= nil or line:match('%d%d:%d%d:%d%d%s*[ap]m%s*$') ~= nil
+  end
+
   local current_prompt = prompt_lines[#prompt_lines]
   local current_top = current_prompt
-  if current_prompt > 1 and not lines[current_prompt - 1]:match('^%s*$') then
+  if current_prompt > 1 and is_prompt_header(lines[current_prompt - 1]) then
     current_top = current_prompt - 1
   end
 
   local last_cmd = prompt_lines[#prompt_lines - 1]
   local last_prompt_top = last_cmd
-  if last_cmd > 1 and not lines[last_cmd - 1]:match('^%s*$') then
+  if last_cmd > 1 and is_prompt_header(lines[last_cmd - 1]) then
     last_prompt_top = last_cmd - 1
   end
 
@@ -115,12 +123,29 @@ local function term_copy_menu()
 
   local anchor_end = math.max(last_cmd, output_end)
 
+  -- Visually highlight a line range briefly, then yank to "+ (triggers TextYankPost highlight too)
+  local function visual_yank_lines(start_line, end_line, msg)
+    vim.schedule(function()
+      vim.api.nvim_win_set_cursor(0, { end_line, 0 })
+      vim.cmd('normal! V')
+      vim.api.nvim_win_set_cursor(0, { start_line, 0 })
+      vim.defer_fn(function()
+        if vim.fn.mode():match('[vV\22]') then
+          vim.cmd('normal! "+y')
+          if msg then
+            vim.notify(msg)
+          end
+        end
+      end, 180)
+    end)
+  end
+
   local function start_manual_stepper()
     local stops = {}
     for idx_p = 1, #prompt_lines - 1 do
       local p_line = prompt_lines[idx_p]
       local p_top = p_line
-      if p_line > 1 and not lines[p_line - 1]:match('^%s*$') then
+      if p_line > 1 and is_prompt_header(lines[p_line - 1]) then
         p_top = p_line - 1
       end
 
@@ -130,7 +155,7 @@ local function term_copy_menu()
       table.insert(stops, p_line)
 
       local next_p = prompt_lines[idx_p + 1]
-      local next_top = (next_p > 1 and not lines[next_p - 1]:match('^%s*$')) and (next_p - 1) or next_p
+      local next_top = (next_p > 1 and is_prompt_header(lines[next_p - 1])) and (next_p - 1) or next_p
       local o_start = p_line + 1
       local o_end = next_top - 1
       while o_end >= o_start and lines[o_end]:match('^%s*$') do
@@ -185,10 +210,13 @@ local function term_copy_menu()
       local v_start = vim.fn.line('v')
       local v_end = vim.fn.line('.')
       if v_start == v_end and lines[v_start]:match('^%s*[❯%$#%%➜›]') then
-        local clean = lines[v_start]:gsub('^%s*[❯%$#%%➜›]%s*', '')
-        vim.fn.setreg('+', clean)
+        local _, col_end = lines[v_start]:find('^%s*[❯%$#%%➜›]%s*')
         vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'n', false)
-        vim.notify('Copied command to clipboard')
+        vim.schedule(function()
+          vim.api.nvim_win_set_cursor(0, { v_start, col_end or 0 })
+          vim.cmd('normal! v$h"+y')
+          vim.notify('Copied command to clipboard')
+        end)
       else
         vim.cmd('normal! "+y')
         vim.notify('Copied terminal selection to clipboard')
@@ -223,25 +251,30 @@ local function term_copy_menu()
     {
       label = '1. Last input + output block',
       action = function()
-        local slice = vim.api.nvim_buf_get_lines(buf, last_prompt_top - 1, anchor_end, false)
-        vim.fn.setreg('+', table.concat(slice, '\n'))
-        vim.notify(('Copied %d lines (input + output block) to clipboard'):format(#slice))
+        local count = anchor_end - last_prompt_top + 1
+        visual_yank_lines(last_prompt_top, anchor_end, ('Copied %d lines (input + output block) to clipboard'):format(count))
       end,
     },
     {
       label = '2. Last input block only (prompt + command)',
       action = function()
-        local slice = vim.api.nvim_buf_get_lines(buf, last_prompt_top - 1, last_cmd, false)
-        vim.fn.setreg('+', table.concat(slice, '\n'))
-        vim.notify('Copied last input block to clipboard')
+        visual_yank_lines(last_prompt_top, last_cmd, 'Copied last input block to clipboard')
       end,
     },
     {
       label = '3. Last command only (stripped prompt)',
       action = function()
-        local cmd = lines[last_cmd]:gsub('^%s*[❯%$#%%➜›]%s*', '')
-        vim.fn.setreg('+', cmd)
-        vim.notify('Copied last command to clipboard')
+        vim.schedule(function()
+          local _, col_end = lines[last_cmd]:find('^%s*[❯%$#%%➜›]%s*')
+          vim.api.nvim_win_set_cursor(0, { last_cmd, col_end or 0 })
+          vim.cmd('normal! v$h')
+          vim.defer_fn(function()
+            if vim.fn.mode():match('[vV\22]') then
+              vim.cmd('normal! "+y')
+              vim.notify('Copied last command to clipboard')
+            end
+          end, 180)
+        end)
       end,
     },
     {
@@ -251,9 +284,8 @@ local function term_copy_menu()
           vim.notify('Last command produced no output', vim.log.levels.INFO)
           return
         end
-        local slice = vim.api.nvim_buf_get_lines(buf, output_start - 1, output_end, false)
-        vim.fn.setreg('+', table.concat(slice, '\n'))
-        vim.notify(('Copied %d lines of output to clipboard'):format(#slice))
+        local count = output_end - output_start + 1
+        visual_yank_lines(output_start, output_end, ('Copied %d lines of output to clipboard'):format(count))
       end,
     },
     {
@@ -265,9 +297,11 @@ local function term_copy_menu()
     {
       label = '6. Free Visual Line selection (no boundary snapping)',
       action = function()
-        vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
-        vim.cmd('normal! V')
-        vim.api.nvim_win_set_cursor(0, { last_prompt_top, 0 })
+        vim.schedule(function()
+          vim.api.nvim_win_set_cursor(0, { anchor_end, 0 })
+          vim.cmd('normal! V')
+          vim.api.nvim_win_set_cursor(0, { last_prompt_top, 0 })
+        end)
       end,
     },
   }
