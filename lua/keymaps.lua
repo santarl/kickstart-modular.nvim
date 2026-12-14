@@ -332,3 +332,35 @@ for _, item in ipairs(ty_bindings) do
     term_yank_action(key)
   end, { desc = desc })
 end
+
+-- Universal Ctrl+Shift+C (copy) and Ctrl+Shift+V (paste) across all modes
+vim.keymap.set('x', '<C-S-c>', '"+y', { desc = 'Copy selection to system clipboard' })
+vim.keymap.set('n', '<C-S-c>', '"+yy', { desc = 'Copy current line to system clipboard' })
+
+vim.keymap.set('n', '<C-S-v>', '"+p', { desc = 'Paste from system clipboard' })
+vim.keymap.set('x', '<C-S-v>', '"+P', { desc = 'Paste from system clipboard' })
+vim.keymap.set('i', '<C-S-v>', '<C-r><C-o>+', { desc = 'Paste from system clipboard' })
+vim.keymap.set('c', '<C-S-v>', '<C-r>+', { desc = 'Paste from system clipboard' })
+vim.keymap.set('t', '<C-S-v>', function()
+  local text = vim.fn.getreg('+')
+  if text ~= '' then
+    -- Wrap in bracketed paste sequences so Zsh treats multi-line paste as a single block (matching Normal-mode p)
+    vim.api.nvim_chan_send(vim.bo.channel, '\27[200~' .. text .. '\27[201~')
+  end
+end, { desc = 'Paste from system clipboard in terminal' })
+
+-- Universal Ctrl+Shift+C (copy) and Ctrl+Shift+V (paste) across all modes
+vim.keymap.set('x', '<C-S-c>', '"+y', { desc = 'Copy selection to system clipboard' })
+vim.keymap.set('n', '<C-S-c>', '"+yy', { desc = 'Copy current line to system clipboard' })
+
+vim.keymap.set('n', '<C-S-v>', '"+p', { desc = 'Paste from system clipboard' })
+vim.keymap.set('x', '<C-S-v>', '"+P', { desc = 'Paste from system clipboard' })
+vim.keymap.set('i', '<C-S-v>', '<C-r><C-o>+', { desc = 'Paste from system clipboard' })
+vim.keymap.set('c', '<C-S-v>', '<C-r>+', { desc = 'Paste from system clipboard' })
+vim.keymap.set('t', '<C-S-v>', function()
+  local text = vim.fn.getreg('+')
+  if text ~= '' then
+    -- Wrap in bracketed paste sequences so Zsh treats multi-line paste as a single block (matching Normal-mode p)
+    vim.api.nvim_chan_send(vim.bo.channel, '\27[200~' .. text .. '\27[201~')
+  end
+end, { desc = 'Paste from system clipboard in terminal' })
